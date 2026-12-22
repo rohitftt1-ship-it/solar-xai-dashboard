@@ -1,6 +1,5 @@
 import os
 import json
-import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -8,6 +7,9 @@ import plotly.express as px
 import plotly.graph_objects as go
 import shap
 import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestRegressor
+from xgboost import XGBRegressor
 
 # পেজ কনফিগারেশন
 st.set_page_config(
@@ -20,7 +22,14 @@ st.set_page_config(
 DATA_DIR = "./kaggle_data"
 KERNEL_SLUG = "rohitkarim/solar-prediction-fault-analysis-with-xai-seu"
 
-@st.cache_data(ttl=3600, show_spinner="Syncing latest data & models from Kaggle...")
+FEATURES = [
+    'AMBIENT_TEMPERATURE', 'MODULE_TEMPERATURE', 'IRRADIATION',
+    'THERMAL_GAP', 'IRRADIATION_ROLL30', 'TEMP_DELTA_15M',
+    'HOUR_SIN', 'HOUR_COS'
+]
+TARGET = 'AC_POWER'
+
+@st.cache_data(ttl=3600, show_spinner="Syncing latest data from Kaggle...")
 def sync_kaggle_outputs():
     os.makedirs(DATA_DIR, exist_ok=True)
     if "KAGGLE_USERNAME" in st.secrets and "KAGGLE_KEY" in st.secrets:
@@ -35,14 +44,30 @@ def sync_kaggle_outputs():
 
 synced = sync_kaggle_outputs()
 
-if not os.path.exists(os.path.join(DATA_DIR, "plant1_model.pkl")):
+if not os.path.exists(os.path.join(DATA_DIR, "plant1_processed.csv")):
     st.error("⚠️ Kaggle ডেটা পাওয়া যায়নি! দয়া করে নিশ্চিত করো যে তুমি:\n"
              "1. Kaggle নোটবুকের শেষে Export Code বসিয়ে Save & Run All দিয়েছ।\n"
              "2. Streamlit Cloud-এর Settings → Secrets-এ KAGGLE_USERNAME এবং KAGGLE_KEY বসিয়েছ।")
     st.stop()
 
-# অ্যাসেট লোড করার ফাংশন
-@st.cache_resource
+def train_model(model_name, X_train, y_train):
+    if model_name == "Linear Regression":
+        model = LinearRegression()
+    elif model_name == "XGBoost":
+        model = XGBRegressor(
+            n_estimators=300, max_depth=6, learning_rate=0.05,
+            subsample=0.8, colsample_bytree=0.8, random_state=42, n_jobs=-1
+        )
+    else:
+        model = RandomForestRegressor(
+            n_estimators=200, max_depth=12, min_samples_leaf=3,
+            random_state=42, n_jobs=-1
+        )
+    model.fit(X_train, y_train)
+    return model
+
+# অ্যাসেট লোড ও লাইভ মডেল ট্রেইন (ভার্সন এরর এড়ানোর জন্য)
+@st.cache_resource(show_spinner="Preparing ML models...")
 def load_assets():
     with open(os.path.join(DATA_DIR, "best_models.json"), "r") as f:
         best_models = json.load(f)
@@ -53,21 +78,33 @@ def load_assets():
     assets = {}
     for plant in ["Plant 1", "Plant 2"]:
         key = plant.lower().replace(" ", "")
-        model = joblib.load(os.path.join(DATA_DIR, f"{key}_model.pkl"))
         df = pd.read_csv(os.path.join(DATA_DIR, f"{key}_processed.csv"))
         df["DATE_TIME"] = pd.to_datetime(df["DATE_TIME"])
         inv_df = pd.read_csv(os.path.join(DATA_DIR, f"{key}_inverters.csv"))
         inv_df["DATE_TIME"] = pd.to_datetime(inv_df["DATE_TIME"])
+
+        # নোটবুকের মতোই Chronological split ও Healthy baseline filtering
+        days = df["DATE_TIME"].dt.normalize()
+        cutoff = np.sort(days.unique())[int(days.nunique() * 0.8)]
+        is_train = days < cutoff
+        X_tr, y_tr = df.loc[is_train, FEATURES], df.loc[is_train, TARGET]
+
+        daylight = X_tr["IRRADIATION"] > 0.05
+        if daylight.sum() > 0:
+            daytime_yield = y_tr[daylight] / X_tr.loc[daylight, "IRRADIATION"]
+            min_healthy_yield = 0.5 * daytime_yield.median()
+            is_outage = daylight & ((y_tr / X_tr["IRRADIATION"]) < min_healthy_yield)
+            X_clean, y_clean = X_tr.loc[~is_outage], y_tr.loc[~is_outage]
+        else:
+            X_clean, y_clean = X_tr, y_tr
+
+        model_name = best_models.get(plant, "Random Forest")
+        model = train_model(model_name, X_clean, y_clean)
+
         assets[plant] = {"model": model, "df": df, "inv_df": inv_df}
     return assets, best_models, results_df, reliability_df
 
 assets, best_models, results_df, reliability_df = load_assets()
-
-FEATURES = [
-    'AMBIENT_TEMPERATURE', 'MODULE_TEMPERATURE', 'IRRADIATION',
-    'THERMAL_GAP', 'IRRADIATION_ROLL30', 'TEMP_DELTA_15M',
-    'HOUR_SIN', 'HOUR_COS'
-]
 
 # হেডার
 st.title("☀️ Solar Power Generation Prediction & Fault Analysis")

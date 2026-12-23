@@ -1,4 +1,4 @@
-import os, json
+import os, json, base64
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -9,15 +9,36 @@ from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
 from xgboost import XGBRegressor
 
+px.defaults.color_discrete_sequence = ["#3b0fc4", "#a78bea", "#ec2f7b"]
 st.set_page_config(page_title="Solar Fault Dashboard", page_icon="☀️", layout="wide")
 
 st.markdown("""<style>
-.block-container {max-width:1150px;}
-.cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin:8px 0 18px;}
-.card {border-radius:10px; padding:16px 18px; background:rgba(20,184,166,.10); border-left:5px solid #14b8a6;}
-.card small {display:block; opacity:.75;}
-.card b {display:block; font-size:1.7rem; line-height:1.3; overflow-wrap:anywhere;}
+.stApp {background:linear-gradient(160deg,#ece6f8,#f4f3f8 45%); color:#17132b;}
+header[data-testid="stHeader"] {background:transparent;}
+section[data-testid="stSidebar"] {background:#fff; border-right:1px solid #ebe8f3;}
+.block-container {max-width:1200px;}
+h1 {font-weight:800; letter-spacing:-.02em;}
+.brand {font-size:1.35rem; font-weight:800; color:#17132b;} .brand span {color:#3b0fc4;}
+.cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; margin:8px 0 18px;}
+.card {background:#fff; color:#17132b; border:1px solid #ebe8f3; border-radius:16px; padding:16px 18px; box-shadow:0 4px 16px rgba(59,15,196,.06);}
+.card.hi {background:linear-gradient(135deg,#2e07b8,#6d28d9); color:#fff;}
+.card small {display:block; opacity:.7;} .card b {display:block; font-size:1.8rem;}
+.card img {width:100%; height:42px; margin-top:6px;}
+div[data-testid="stPlotlyChart"] {background:#fff; border:1px solid #ebe8f3; border-radius:16px; padding:8px; box-sizing:border-box;}
 </style>""", unsafe_allow_html=True)
+
+COLORS = ["#3b0fc4", "#a78bea", "#ec2f7b"]
+
+def card(title, value, series, highlight=False):
+    y = np.asarray(series, dtype=float)
+    span = (y.max() - y.min()) or 1
+    pts = " ".join(f"{i * 200 / max(len(y) - 1, 1):.1f},{38 - 34 * (v - y.min()) / span:.1f}" for i, v in enumerate(y))
+    color = "#ffffff" if highlight else COLORS[0]
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 42" preserveAspectRatio="none">'
+           f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="2"/></svg>')
+    img = base64.b64encode(svg.encode()).decode()
+    return (f'<div class="card{" hi" if highlight else ""}"><small>{title}</small><b>{value}</b>'
+            f'<img src="data:image/svg+xml;base64,{img}" alt="daily trend"></div>')
 
 def explain(text):
     st.info(text, icon="💡")
@@ -90,7 +111,7 @@ if not os.path.exists(path("plant1_processed.csv")):
     st.stop()
 assets, best, results = load_assets()
 
-st.sidebar.title("☀️ Solar Monitor")
+st.sidebar.markdown('<div class="brand">☀️ Solar Monitor<span>.</span></div>', unsafe_allow_html=True)
 page = st.sidebar.radio("Menu", ["Overview", "Inverters", "Why this prediction", "Models", "Try it"])
 if st.sidebar.button("Refresh from Kaggle"):
     st.cache_data.clear()
@@ -104,7 +125,7 @@ with st.expander("How does this dashboard work?"):
                 "3. If the **actual power** is much lower, it raises an **alert**.")
 f1, f2, f3 = st.columns(3)
 plant = f1.selectbox("Solar plant", PLANTS)
-period = f2.selectbox("Data period", ["Test days (same as notebook)", "All days"])
+period = f2.radio("Data period", ["Test days (same as notebook)", "All days"], horizontal=True)
 threshold = f3.slider("Alert when power is lower by more than (%)", 10, 50, 20)
 
 a = assets[plant]
@@ -126,9 +147,15 @@ summary = summary.sort_values("Alerts", ascending=False)
 worst = summary.iloc[0]
 
 if page == "Overview":
-    cards = [("Alerts", len(alerts)), ("Alert rate", f"{df['ALERT'].mean():.1%}"),
-             ("Daylight readings", f"{len(df):,}"), ("Model used", best[plant])]
-    st.markdown('<div class="cards">' + "".join(f'<div class="card"><small>{k}</small><b>{v}</b></div>' for k, v in cards)
+    daily = df.groupby(df["DATE_TIME"].dt.date)[["AC_POWER", "PREDICTED", "ALERT"]].sum()
+    actual = daily["AC_POWER"] * 0.25 / 1000      # 15-minute kW readings to MWh
+    expected = daily["PREDICTED"] * 0.25 / 1000
+    ratio = actual / expected * 100
+    st.markdown('<div class="cards">'
+                + card("Actual energy", f"{actual.sum():,.0f} MWh", actual)
+                + card("Expected energy", f"{expected.sum():,.0f} MWh", expected)
+                + card("Alerts", f"{len(alerts)}", daily["ALERT"])
+                + card("Actual vs expected", f"{actual.sum() / expected.sum():.1%}", ratio, highlight=True)
                 + '</div>', unsafe_allow_html=True)
     if len(alerts):
         st.warning(f"{plant}: {len(alerts)} readings were more than {threshold}% below expected power. Please check.")
@@ -138,27 +165,45 @@ if page == "Overview":
         st.info(f"Inverter to check first: {worst['Inverter']} ({worst['Alert rate (%)']}% of its readings flagged).")
 
 if page == "Overview":
-    explain("Blue is the expected power and orange is the actual power. A red X marks a possible problem.")
+    left, right = st.columns([2, 1])
+    with left:
+        st.subheader("Daily energy")
+        fig = go.Figure()
+        fig.add_scatter(x=daily.index, y=actual, name="Actual", fill="tozeroy", line=dict(color=COLORS[0], shape="spline"))
+        fig.add_scatter(x=daily.index, y=expected, name="Expected", line=dict(color=COLORS[1], dash="dash", shape="spline"))
+        fig.update_layout(height=320, yaxis_title="MWh", legend=dict(orientation="h", y=1.15))
+        show(fig)
+    with right:
+        st.subheader("Reading status")
+        low = int(((df["DROP_PCT"] > 0) & ~df["ALERT"]).sum())
+        fig = go.Figure(go.Pie(labels=["On target", "Slightly low", "Alert"],
+                               values=[len(df) - low - len(alerts), low, len(alerts)],
+                               hole=0.68, sort=False, marker=dict(colors=COLORS)))
+        fig.update_layout(height=320, legend=dict(orientation="h"))
+        show(fig)
+    st.subheader("Reading details")
+    explain("Light purple is the expected power and dark purple is the actual power. A pink X marks a possible problem.")
     day_list = sorted(df["DATE_TIME"].dt.date.unique())
     choice = st.selectbox("Show", ["All selected days"] + day_list)
     view = df if choice == "All selected days" else df[df["DATE_TIME"].dt.date == choice]
     red = view[view["ALERT"]]
     fig = go.Figure()
-    for col, label, color in [("PREDICTED", "Expected", "steelblue"), ("AC_POWER", "Actual", "darkorange")]:
+    for col, label, color in [("PREDICTED", "Expected", COLORS[1]), ("AC_POWER", "Actual", COLORS[0])]:
         fig.add_scatter(x=view["DATE_TIME"], y=view[col], name=label, mode="markers", marker=dict(color=color, size=5))
     fig.add_scatter(x=red["DATE_TIME"], y=red["AC_POWER"], name="Alert", mode="markers",
-                    marker=dict(color="crimson", size=10, symbol="x"))
+                    marker=dict(color=COLORS[2], size=10, symbol="x"))
     fig.update_layout(yaxis_title="Power (kW)")
     show(fig)
     if len(red):
         table = red.sort_values("DROP_PCT", ascending=False)[["DATE_TIME", "AC_POWER", "PREDICTED", "DROP_PCT"]]
         table.columns = ["Time", "Actual (kW)", "Expected (kW)", "Lower by (%)"]
         st.dataframe(table.round(1), use_container_width=True, hide_index=True)
+        st.download_button("Export alerts (CSV)", table.to_csv(index=False), "alerts.csv")
 
 if page == "Inverters":
     explain("An inverter changes solar DC power into usable AC power. A longer bar means it fell behind the other inverters more often.")
     fig = px.bar(summary, x="Alerts", y="Inverter", orientation="h", color="Alert rate (%)",
-                 color_continuous_scale="Reds", height=600)
+                 color_continuous_scale="Purples", height=600)
     fig.update_layout(yaxis={"categoryorder": "total ascending"})
     show(fig)
     st.caption("These are suspected faults and need inspection.")

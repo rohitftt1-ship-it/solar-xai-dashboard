@@ -12,7 +12,11 @@ from xgboost import XGBRegressor
 st.set_page_config(page_title="Solar Fault Dashboard", page_icon="☀️", layout="wide")
 
 st.markdown("""<style>
-div[data-testid="stMetric"] {border:1px solid #e5e7eb; border-radius:12px; padding:14px; background:#fff;}
+.block-container {max-width:1150px;}
+.cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin:8px 0 18px;}
+.card {border-radius:10px; padding:16px 18px; background:rgba(20,184,166,.10); border-left:5px solid #14b8a6;}
+.card small {display:block; opacity:.75;}
+.card b {display:block; font-size:1.7rem; line-height:1.3; overflow-wrap:anywhere;}
 </style>""", unsafe_allow_html=True)
 
 def explain(text):
@@ -86,21 +90,22 @@ if not os.path.exists(path("plant1_processed.csv")):
     st.stop()
 assets, best, results = load_assets()
 
-st.title("☀️ Solar Power Fault Dashboard")
-st.caption("Is the solar plant making as much power as the weather allows?")
-with st.expander("How does it work?"):
-    st.markdown("1. A model learns how a healthy plant behaves.\n"
-                "2. It estimates the **expected power** from the weather and time.\n"
-                "3. If the **actual power** is much lower, the dashboard raises an **alert**.")
-
-st.sidebar.header("Settings")
-plant = st.sidebar.radio("Solar plant", PLANTS)
-period = st.sidebar.radio("Data period", ["Test days (same as notebook)", "All days"])
-threshold = st.sidebar.slider("Alert when power is lower by more than (%)", 10, 50, 20)
+st.sidebar.title("☀️ Solar Monitor")
+page = st.sidebar.radio("Menu", ["Overview", "Inverters", "Why this prediction", "Models", "Try it"])
 if st.sidebar.button("Refresh from Kaggle"):
     st.cache_data.clear()
     st.cache_resource.clear()
     st.rerun()
+
+st.title(page)
+with st.expander("How does this dashboard work?"):
+    st.markdown("1. A model learns how a healthy plant behaves.\n"
+                "2. It estimates the **expected power** from the weather and time.\n"
+                "3. If the **actual power** is much lower, it raises an **alert**.")
+f1, f2, f3 = st.columns(3)
+plant = f1.selectbox("Solar plant", PLANTS)
+period = f2.selectbox("Data period", ["Test days (same as notebook)", "All days"])
+threshold = f3.slider("Alert when power is lower by more than (%)", 10, 50, 20)
 
 a = assets[plant]
 df = (a["test"] if period.startswith("Test") else a["df"]).copy()
@@ -120,24 +125,19 @@ summary["Alert rate (%)"] = (summary["Alert rate (%)"] * 100).round(1)
 summary = summary.sort_values("Alerts", ascending=False)
 worst = summary.iloc[0]
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Alerts", len(alerts))
-c2.metric("Alert rate", f"{df['ALERT'].mean():.1%}")
-c3.metric("Daylight readings", f"{len(df):,}")
-c4.metric("Model used", best[plant])
-st.caption("Alert = actual power is far below expected. Alert rate = share of daylight readings with an alert.")
+if page == "Overview":
+    cards = [("Alerts", len(alerts)), ("Alert rate", f"{df['ALERT'].mean():.1%}"),
+             ("Daylight readings", f"{len(df):,}"), ("Model used", best[plant])]
+    st.markdown('<div class="cards">' + "".join(f'<div class="card"><small>{k}</small><b>{v}</b></div>' for k, v in cards)
+                + '</div>', unsafe_allow_html=True)
+    if len(alerts):
+        st.warning(f"{plant}: {len(alerts)} readings were more than {threshold}% below expected power. Please check.")
+    else:
+        st.success(f"{plant}: no plant-level alert at {threshold}%.")
+    if worst["Alerts"]:
+        st.info(f"Inverter to check first: {worst['Inverter']} ({worst['Alert rate (%)']}% of its readings flagged).")
 
-if len(alerts):
-    st.warning(f"{plant}: {len(alerts)} readings were more than {threshold}% below expected power. Please check.")
-else:
-    st.success(f"{plant}: no plant-level alert at {threshold}%.")
-if worst["Alerts"]:
-    st.info(f"Inverter to check first: {worst['Inverter']} ({worst['Alert rate (%)']}% of its readings flagged).")
-
-t1, t2, t3, t4, t5 = st.tabs(["📊 Power & faults", "🔌 Inverters", "🧠 Why this prediction",
-                              "📈 Models", "🔮 Try it"])
-
-with t1:
+if page == "Overview":
     explain("Blue is the expected power and orange is the actual power. A red X marks a possible problem.")
     day_list = sorted(df["DATE_TIME"].dt.date.unique())
     choice = st.selectbox("Show", ["All selected days"] + day_list)
@@ -155,7 +155,7 @@ with t1:
         table.columns = ["Time", "Actual (kW)", "Expected (kW)", "Lower by (%)"]
         st.dataframe(table.round(1), use_container_width=True, hide_index=True)
 
-with t2:
+if page == "Inverters":
     explain("An inverter changes solar DC power into usable AC power. A longer bar means it fell behind the other inverters more often.")
     fig = px.bar(summary, x="Alerts", y="Inverter", orientation="h", color="Alert rate (%)",
                  color_continuous_scale="Reds", height=600)
@@ -163,7 +163,7 @@ with t2:
     show(fig)
     st.caption("These are suspected faults and need inspection.")
 
-with t3:
+if page == "Why this prediction":
     explain("This shows what the model looks at most. A longer bar means that input changes the expected power more. It does not show the cause of a fault.")
     sample = a["test"][FEATURES].sample(min(250, len(a["test"])), random_state=42)
     if best[plant] == "Linear Regression":
@@ -175,12 +175,12 @@ with t3:
     fig = px.bar(imp.sort_values("Average effect (kW)"), x="Average effect (kW)", y="Input", orientation="h")
     show(fig)
 
-with t4:
+if page == "Models":
     explain("Three models are compared on days they did not learn from. RMSE is the typical size of the error: lower is better.")
     show(px.bar(results, x="Plant", y="RMSE", color="Model", barmode="group"))
     st.dataframe(results.round(3), use_container_width=True, hide_index=True)
 
-with t5:
+if page == "Try it":
     explain("Change the weather values to see how much power a healthy plant should make. This is an estimate.")
     c1, c2, c3, c4 = st.columns(4)
     amb = c1.number_input("Air temp (°C)", value=30.0, step=0.5)

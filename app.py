@@ -12,20 +12,7 @@ from xgboost import XGBRegressor
 st.set_page_config(page_title="Solar Fault Dashboard", page_icon="☀️", layout="wide")
 
 st.markdown("""<style>
-.stApp {background:
-  radial-gradient(circle at 10% 10%, rgba(255,184,77,.45), transparent 40%),
-  radial-gradient(circle at 90% 15%, rgba(99,160,255,.40), transparent 40%),
-  radial-gradient(circle at 50% 95%, rgba(190,130,255,.30), transparent 45%),
-  #f7f8fc; background-attachment: fixed; color:#1f2937;}
-header[data-testid="stHeader"] {background:transparent;}
-section[data-testid="stSidebar"] {background:rgba(255,255,255,.55); backdrop-filter:blur(18px);}
-div[data-testid="stMetric"], div[data-testid="stPlotlyChart"] {background:rgba(255,255,255,.60);
-  backdrop-filter:blur(16px); border:1px solid rgba(255,255,255,.8); border-radius:18px;
-  padding:14px; box-shadow:0 8px 28px rgba(31,41,55,.08); box-sizing:border-box;}
-.hero {padding:28px; border-radius:24px; margin-bottom:18px; color:white;
-  background:linear-gradient(120deg,#f59e0b,#ec4899,#6366f1); box-shadow:0 12px 34px rgba(99,102,241,.25);}
-.hero h1 {color:white; margin:0; font-size:2rem;}
-.hero p {margin:6px 0 0;}
+div[data-testid="stMetric"] {border:1px solid #e5e7eb; border-radius:12px; padding:14px; background:#fff;}
 </style>""", unsafe_allow_html=True)
 
 def explain(text):
@@ -99,8 +86,8 @@ if not os.path.exists(path("plant1_processed.csv")):
     st.stop()
 assets, best, results = load_assets()
 
-st.markdown('<div class="hero"><h1>☀️ Solar Power Fault Dashboard</h1>'
-            '<p>Is the solar plant making as much power as the weather allows?</p></div>', unsafe_allow_html=True)
+st.title("☀️ Solar Power Fault Dashboard")
+st.caption("Is the solar plant making as much power as the weather allows?")
 with st.expander("How does it work?"):
     st.markdown("1. A model learns how a healthy plant behaves.\n"
                 "2. It estimates the **expected power** from the weather and time.\n"

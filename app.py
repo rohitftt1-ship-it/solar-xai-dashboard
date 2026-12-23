@@ -11,6 +11,30 @@ from xgboost import XGBRegressor
 
 st.set_page_config(page_title="Solar Fault Dashboard", page_icon="☀️", layout="wide")
 
+st.markdown("""<style>
+.stApp {background:
+  radial-gradient(circle at 10% 10%, rgba(255,184,77,.45), transparent 40%),
+  radial-gradient(circle at 90% 15%, rgba(99,160,255,.40), transparent 40%),
+  radial-gradient(circle at 50% 95%, rgba(190,130,255,.30), transparent 45%),
+  #f7f8fc; background-attachment: fixed; color:#1f2937;}
+header[data-testid="stHeader"] {background:transparent;}
+section[data-testid="stSidebar"] {background:rgba(255,255,255,.55); backdrop-filter:blur(18px);}
+div[data-testid="stMetric"], div[data-testid="stPlotlyChart"] {background:rgba(255,255,255,.60);
+  backdrop-filter:blur(16px); border:1px solid rgba(255,255,255,.8); border-radius:18px;
+  padding:14px; box-shadow:0 8px 28px rgba(31,41,55,.08); box-sizing:border-box;}
+.hero {padding:28px; border-radius:24px; margin-bottom:18px; color:white;
+  background:linear-gradient(120deg,#f59e0b,#ec4899,#6366f1); box-shadow:0 12px 34px rgba(99,102,241,.25);}
+.hero h1 {color:white; margin:0; font-size:2rem;}
+.hero p {margin:6px 0 0;}
+</style>""", unsafe_allow_html=True)
+
+def explain(text):
+    st.info(text, icon="💡")
+
+def show(fig):
+    fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(t=30, l=10, r=10, b=10))
+    st.plotly_chart(fig, use_container_width=True)
+
 DATA_DIR = "./kaggle_data"
 KERNEL_SLUG = "rohitkarim/solar-prediction-fault-analysis-with-xai-seu"
 PLANTS = ["Plant 1", "Plant 2"]
@@ -75,8 +99,12 @@ if not os.path.exists(path("plant1_processed.csv")):
     st.stop()
 assets, best, results = load_assets()
 
-st.title("☀️ Solar Power Fault Dashboard")
-st.caption("Compares actual solar power with the power expected from the weather.")
+st.markdown('<div class="hero"><h1>☀️ Solar Power Fault Dashboard</h1>'
+            '<p>Is the solar plant making as much power as the weather allows?</p></div>', unsafe_allow_html=True)
+with st.expander("How does it work?"):
+    st.markdown("1. A model learns how a healthy plant behaves.\n"
+                "2. It estimates the **expected power** from the weather and time.\n"
+                "3. If the **actual power** is much lower, the dashboard raises an **alert**.")
 
 st.sidebar.header("Settings")
 plant = st.sidebar.radio("Solar plant", PLANTS)
@@ -110,6 +138,7 @@ c1.metric("Alerts", len(alerts))
 c2.metric("Alert rate", f"{df['ALERT'].mean():.1%}")
 c3.metric("Daylight readings", f"{len(df):,}")
 c4.metric("Model used", best[plant])
+st.caption("Alert = actual power is far below expected. Alert rate = share of daylight readings with an alert.")
 
 if len(alerts):
     st.warning(f"{plant}: {len(alerts)} readings were more than {threshold}% below expected power. Please check.")
@@ -122,6 +151,7 @@ t1, t2, t3, t4, t5 = st.tabs(["📊 Power & faults", "🔌 Inverters", "🧠 Why
                               "📈 Models", "🔮 Try it"])
 
 with t1:
+    explain("Blue is the expected power and orange is the actual power. A red X marks a possible problem.")
     day_list = sorted(df["DATE_TIME"].dt.date.unique())
     choice = st.selectbox("Show", ["All selected days"] + day_list)
     view = df if choice == "All selected days" else df[df["DATE_TIME"].dt.date == choice]
@@ -132,22 +162,22 @@ with t1:
     fig.add_scatter(x=red["DATE_TIME"], y=red["AC_POWER"], name="Alert", mode="markers",
                     marker=dict(color="crimson", size=10, symbol="x"))
     fig.update_layout(yaxis_title="Power (kW)")
-    st.plotly_chart(fig, use_container_width=True)
+    show(fig)
     if len(red):
         table = red.sort_values("DROP_PCT", ascending=False)[["DATE_TIME", "AC_POWER", "PREDICTED", "DROP_PCT"]]
         table.columns = ["Time", "Actual (kW)", "Expected (kW)", "Lower by (%)"]
         st.dataframe(table.round(1), use_container_width=True, hide_index=True)
 
 with t2:
-    st.write("Each inverter is compared with the middle (median) inverter at the same time.")
+    explain("An inverter changes solar DC power into usable AC power. A longer bar means it fell behind the other inverters more often.")
     fig = px.bar(summary, x="Alerts", y="Inverter", orientation="h", color="Alert rate (%)",
                  color_continuous_scale="Reds", height=600)
     fig.update_layout(yaxis={"categoryorder": "total ascending"})
-    st.plotly_chart(fig, use_container_width=True)
+    show(fig)
     st.caption("These are suspected faults and need inspection.")
 
 with t3:
-    st.write("A longer bar means that input has more influence on the expected power (SHAP).")
+    explain("This shows what the model looks at most. A longer bar means that input changes the expected power more. It does not show the cause of a fault.")
     sample = a["test"][FEATURES].sample(min(250, len(a["test"])), random_state=42)
     if best[plant] == "Linear Regression":
         explainer = shap.LinearExplainer(a["model"], a["train"][FEATURES])
@@ -156,15 +186,15 @@ with t3:
     values = np.abs(explainer.shap_values(sample)).mean(axis=0)
     imp = pd.DataFrame({"Input": [NAMES[f] for f in FEATURES], "Average effect (kW)": values})
     fig = px.bar(imp.sort_values("Average effect (kW)"), x="Average effect (kW)", y="Input", orientation="h")
-    st.plotly_chart(fig, use_container_width=True)
+    show(fig)
 
 with t4:
-    st.write("Lower RMSE means smaller error. Scores are from the test days.")
-    st.plotly_chart(px.bar(results, x="Plant", y="RMSE", color="Model", barmode="group"), use_container_width=True)
+    explain("Three models are compared on days they did not learn from. RMSE is the typical size of the error: lower is better.")
+    show(px.bar(results, x="Plant", y="RMSE", color="Model", barmode="group"))
     st.dataframe(results.round(3), use_container_width=True, hide_index=True)
 
 with t5:
-    st.write("Enter weather values to see the expected power.")
+    explain("Change the weather values to see how much power a healthy plant should make. This is an estimate.")
     c1, c2, c3, c4 = st.columns(4)
     amb = c1.number_input("Air temp (°C)", value=30.0, step=0.5)
     mod = c2.number_input("Panel temp (°C)", value=45.0, step=0.5)

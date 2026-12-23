@@ -9,25 +9,24 @@ from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
 from xgboost import XGBRegressor
 
-px.defaults.color_discrete_sequence = ["#3b0fc4", "#a78bea", "#ec2f7b"]
+px.defaults.color_discrete_sequence = ["#7c3aed", "#a78bfa", "#ec4899"]
 st.set_page_config(page_title="Solar Fault Dashboard", page_icon="☀️", layout="wide")
 
 st.markdown("""<style>
-.stApp {background:linear-gradient(160deg,#ece6f8,#f4f3f8 45%); color:#17132b;}
+.stApp {background-image:linear-gradient(160deg,rgba(124,58,237,.09),rgba(124,58,237,0) 45%);}
 header[data-testid="stHeader"] {background:transparent;}
-section[data-testid="stSidebar"] {background:#fff; border-right:1px solid #ebe8f3;}
 .block-container {max-width:1200px;}
 h1 {font-weight:800; letter-spacing:-.02em;}
-.brand {font-size:1.35rem; font-weight:800; color:#17132b;} .brand span {color:#3b0fc4;}
+.brand {font-size:1.35rem; font-weight:800;} .brand span {color:#8b5cf6;}
 .cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; margin:8px 0 18px;}
-.card {background:#fff; color:#17132b; border:1px solid #ebe8f3; border-radius:16px; padding:16px 18px; box-shadow:0 4px 16px rgba(59,15,196,.06);}
-.card.hi {background:linear-gradient(135deg,#2e07b8,#6d28d9); color:#fff;}
-.card small {display:block; opacity:.7;} .card b {display:block; font-size:1.8rem;}
+.card {background:rgba(139,92,246,.09); border:1px solid rgba(139,92,246,.28); border-radius:16px; padding:16px 18px;}
+.card.hi {background:linear-gradient(135deg,#4c1dd1,#7c3aed); color:#fff;}
+.card small {display:block; opacity:.75;} .card b {display:block; font-size:1.8rem;}
 .card img {width:100%; height:42px; margin-top:6px;}
-div[data-testid="stPlotlyChart"] {background:#fff; border:1px solid #ebe8f3; border-radius:16px; padding:8px; box-sizing:border-box;}
+div[data-testid="stPlotlyChart"] {border:1px solid rgba(139,92,246,.28); border-radius:16px; padding:8px; box-sizing:border-box;}
 </style>""", unsafe_allow_html=True)
 
-COLORS = ["#3b0fc4", "#a78bea", "#ec2f7b"]
+COLORS = ["#7c3aed", "#a78bfa", "#ec4899"]
 
 def card(title, value, series, highlight=False):
     y = np.asarray(series, dtype=float)
@@ -182,7 +181,7 @@ if page == "Overview":
         fig.update_layout(height=320, legend=dict(orientation="h"))
         show(fig)
     st.subheader("Reading details")
-    explain("Light purple is the expected power and dark purple is the actual power. A pink X marks a possible problem.")
+    explain("Light purple is the expected power and deeper purple is the actual power. A pink X marks a possible problem.")
     day_list = sorted(df["DATE_TIME"].dt.date.unique())
     choice = st.selectbox("Show", ["All selected days"] + day_list)
     view = df if choice == "All selected days" else df[df["DATE_TIME"].dt.date == choice]

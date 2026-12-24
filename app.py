@@ -162,6 +162,9 @@ if page == "Overview":
         st.success(f"{plant}: no plant-level alert at {threshold}%.")
     if worst["Alerts"]:
         st.info(f"Inverter to check first: {worst['Inverter']} ({worst['Alert rate (%)']}% of its readings flagged).")
+    with st.expander("What to check (possible faults)", expanded=len(alerts) > 0):
+        st.table(pd.DataFrame([['Sunlight present but whole plant near zero', 'Grid or transformer problem, all inverters stopped, or logging error', 'Breakers, grid status, inverter logs'], ['One inverter at zero', 'Inverter trip or failure, open fuse or breaker', 'Error code, fuse, connections'], ['One inverter regularly a bit low', 'Disconnected string, loose contact, damaged panel', 'String current, thermal image'], ['Low at the same time each day', 'Shading from trees, buildings or nearby panels', 'Site visit at that time'], ['Slow fall over a long period', 'Dust or panel ageing', 'Compare before and after cleaning, I-V test'], ['Low on hot afternoons', 'Inverter reducing output due to heat', 'Cooling fan and ventilation'], ['Sudden strange readings', 'Sensor or communication error', 'Sensor calibration, missing data']], columns=['Observation', 'Possible fault', 'What to check']).set_index("Observation"))
+        st.caption("These are possible causes only. The dashboard cannot identify the cause.")
 
 if page == "Overview":
     left, right = st.columns([2, 1])
